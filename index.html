@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trading">
+<title>📊 日常交易追蹤</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Microsoft JhengHei", "PingFang TC", sans-serif; }
+  .tab-btn.active { background: #2563eb; color: white; }
+  .tab-btn { transition: all 0.2s; }
+  input, select { transition: border-color 0.15s; }
+  input:focus, select:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.2); }
+  .toast { animation: slideIn 0.3s ease-out; }
+  @keyframes slideIn { from { transform: translateY(-20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  @media (max-width: 640px) {
+    table { font-size: 12px; }
+    th, td { padding: 6px 4px !important; }
+  }
+</style>
+</head>
+<body class="bg-slate-50 min-h-screen pb-20">
+
+<div class="max-w-6xl mx-auto p-3 md:p-6">
+  <!-- Header -->
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-5">
+    <div>
+      <h1 class="text-2xl md:text-3xl font-bold text-slate-800">📊 日常交易追蹤</h1>
+      <p class="text-xs md:text-sm text-slate-500 mt-1">永久儲存 · IndexedDB · 雙幣損益 · <span id="recordCount" class="text-blue-600 font-medium">0 筆</span></p>
+    </div>
+    <div class="flex gap-2 flex-wrap">
+      <button onclick="exportJSON()" class="px-3 py-2 bg-emerald-600 text-white rounded-lg text-xs md:text-sm font-medium hover:bg-emerald-700">💾 備份</button>
+      <button onclick="exportCSV()" class="px-3 py-2 bg-blue-600 text-white rounded-lg text-xs md:text-sm font-medium hover:bg-blue-700">📤 CSV</button>
+      <label class="px-3 py-2 bg-slate-700 text-white rounded-lg text-xs md:text-sm font-medium hover:bg-slate-800 cursor-pointer">
+        📥 匯入
+        <input type="file" accept=".json" onchange="importJSON(event)" class="hidden">
+      </label>
+      <button onclick="confirmClear()" class="px-3 py-2 bg-rose-600 text-white rounded-lg text-xs md:text-sm font-medium hover:bg-rose-700">🗑️ 清空</button>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="flex gap-1 overflow-x-auto mb-5 bg-white rounded-xl p-1 shadow-sm">
+    <button onclick="showTab('dashboard')" class="tab-btn active px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-medium whitespace-nowrap" data-tab="dashboard">📊 儀表板</button>
+    <button onclick="showTab('trade')" class="tab-btn px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100" data-tab="trade">➕ 新增交易</button>
+    <button onclick="showTab('holdings')" class="tab-btn px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100" data-tab="holdings">💼 持倉</button>
+    <button onclick="showTab('history')" class="tab-btn px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100" data-tab="history">📜 紀錄</button>
+    <button onclick="showTab('cash')" class="tab-btn px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100" data-tab="cash">💵 資金</button>
+    <button onclick="showTab('div')" class="tab-btn px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100" data-tab="div">📬 股息</button>
+  </div>
+
+  <!-- DASHBOARD -->
+  <section id="tab-dashboard" class="tab-section">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4" id="statsGrid"></div>
+    
+    <div class="grid md:grid-cols-3 gap-4 mb-4">
+      <div class="bg-white rounded-xl p-5 shadow-sm md:col-span-2">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-semibold text-slate-800">💰 資金總覽</h3>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-500">USD/HKD:</span>
+            <input type="number" step="0.001" id="fxRate" value="7.80" onchange="saveFx(); render()" class="w-20 px-2 py-1 border rounded text-right">
+          </div>
+        </div>
+        <div id="cashSummary" class="grid grid-cols-2 gap-3 text-sm"></div>
+      </div>
+      <div class="bg-white rounded-xl p-5 shadow-sm">
+        <h3 class="font-semibold text-slate-800 mb-3">⚡ 快速操作</h3>
+        <div class="space-y-2">
+          <button onclick="showTab('trade')" class="w-full px-3 py-2 bg-blue-50 text-blue-700 rounded-lg text-sm font-medium hover:bg-blue-100 text-left">➕ 記錄今日交易</button>
+          <button onclick="showTab('holdings')" class="w-full px-3 py-2 bg-emerald-50 text-emerald-700 rounded-lg text-sm font-medium hover:bg-emerald-100 text-left">💹 更新當前股價</button>
+          <button onclick="showTab('cash')" class="w-full px-3 py-2 bg-amber-50 text-amber-700 rounded-lg text-sm font-medium hover:bg-amber-100 text-left">💵 記錄存提款</button>
+        </div>
+      </div>
+    </div>
+    
+    <div class="bg-white rounded-xl p-5 shadow-sm">
+      <h3 class="font-semibold text-slate-800 mb-3">📈 持倉一覽</h3>
+      <div class="overflow-x-auto"><table class="w-full text-sm" id="dashHoldings"></table></div>
+    </div>
+  </section>
+
+  <!-- NEW TRADE -->
+  <section id="tab-trade" class="tab-section hidden">
+    <div class="bg-white rounded-xl p-5 shadow-sm mb-4">
+      <h3 class="font-semibold text-slate-800 mb-4">➕ 新增交易</h3>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">日期</label><input type="date" id="tradeDate" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">標的</label><input type="text" id="tradeSymbol" placeholder="VOO" class="w-full px-3 py-2 border rounded-lg text-sm uppercase"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">動作</label><select id="tradeAction" class="w-full px-3 py-2 border rounded-lg text-sm"><option value="Buy">買入</option><option value="Sell">賣出</option></select></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">幣別</label><select id="tradeCcy" class="w-full px-3 py-2 border rounded-lg text-sm"><option value="USD">USD</option><option value="HKD">HKD</option></select></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">數量</label><input type="number" id="tradeQty" placeholder="100" class="w-full px-3 py-2 border rounded-lg text-sm" oninput="updateTradeTotal()"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">單價</label><input type="number" step="0.01" id="tradePrice" placeholder="535.50" class="w-full px-3 py-2 border rounded-lg text-sm" oninput="updateTradeTotal()"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">手續費</label><input type="number" step="0.01" id="tradeFee" value="0" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">總額</label><div id="tradeTotal" class="px-3 py-2 bg-slate-50 rounded-lg text-sm font-mono">—</div></div>
+      </div>
+      <button onclick="addTrade()" class="mt-4 w-full md:w-auto px-6 py-2.5 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">➕ 加入交易</button>
+    </div>
+    <div class="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-900">
+      <strong>💡 小貼士：</strong>所有資料自動儲存在瀏覽器 IndexedDB。建議每週點「💾 備份」匯出 JSON 到 Google Drive 多重備份。
+    </div>
+  </section>
+
+  <!-- HOLDINGS -->
+  <section id="tab-holdings" class="tab-section hidden">
+    <div class="bg-white rounded-xl p-5 shadow-sm">
+      <h3 class="font-semibold text-slate-800 mb-3">💼 持倉與當前價（點價格直接編輯）</h3>
+      <div class="overflow-x-auto"><table class="w-full text-sm" id="holdingsTable"></table></div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="tab-history" class="tab-section hidden">
+    <div class="bg-white rounded-xl p-5 shadow-sm">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-semibold text-slate-800">📜 所有交易紀錄</h3>
+        <input type="text" id="searchHist" placeholder="🔍 搜尋標的..." class="px-3 py-1.5 border rounded-lg text-sm" oninput="render()">
+      </div>
+      <div class="overflow-x-auto"><table class="w-full text-sm" id="historyTable"></table></div>
+    </div>
+  </section>
+
+  <!-- CASH -->
+  <section id="tab-cash" class="tab-section hidden">
+    <div class="bg-white rounded-xl p-5 shadow-sm mb-4">
+      <h3 class="font-semibold text-slate-800 mb-4">💵 新增資金進出</h3>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">日期</label><input type="date" id="cashDate" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">類型</label><select id="cashType" class="w-full px-3 py-2 border rounded-lg text-sm"><option value="存款">存款</option><option value="提款">提款</option><option value="換匯">換匯</option></select></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">幣別</label><select id="cashCcy" class="w-full px-3 py-2 border rounded-lg text-sm"><option value="HKD">HKD</option><option value="USD">USD</option></select></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">金額</label><input type="number" step="0.01" id="cashAmount" placeholder="10000" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+      </div>
+      <button onclick="addCash()" class="mt-4 px-6 py-2.5 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">➕ 加入紀錄</button>
+    </div>
+    <div class="bg-white rounded-xl p-5 shadow-sm">
+      <h3 class="font-semibold text-slate-800 mb-3">📋 資金流水</h3>
+      <div class="overflow-x-auto"><table class="w-full text-sm" id="cashTable"></table></div>
+    </div>
+  </section>
+
+  <!-- DIV -->
+  <section id="tab-div" class="tab-section hidden">
+    <div class="bg-white rounded-xl p-5 shadow-sm mb-4">
+      <h3 class="font-semibold text-slate-800 mb-4">📬 新增股息</h3>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">日期</label><input type="date" id="divDate" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">標的</label><input type="text" id="divSymbol" placeholder="VOO" class="w-full px-3 py-2 border rounded-lg text-sm uppercase"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">毛分紅</label><input type="number" step="0.01" id="divGross" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">預扣稅</label><input type="number" step="0.01" id="divTax" value="0" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">手續費</label><input type="number" step="0.01" id="divFee" value="0" class="w-full px-3 py-2 border rounded-lg text-sm"></div>
+        <div><label class="block text-xs font-medium text-slate-600 mb-1">幣別</label><select id="divCcy" class="w-full px-3 py-2 border rounded-lg text-sm"><option value="USD">USD</option><option value="HKD">HKD</option></select></div>
+      </div>
+      <button onclick="addDiv()" class="mt-4 px-6 py-2.5 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">➕ 加入股息</button>
+    </div>
+    <div class="bg-white rounded-xl p-5 shadow-sm">
+      <h3 class="font-semibold text-slate-800 mb-3">📊 股息紀錄</h3>
+      <div class="overflow-x-auto"><table class="w-full text-sm" id="divTable"></table></div>
+    </div>
+  </section>
+
+  <div class="mt-6 text-xs text-slate-400 text-center">
+    💾 資料自動存於 IndexedDB · 建議定期匯出 JSON 到 Google Drive 雙重備份
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="hidden fixed top-4 right-4 z-50 toast"></div>
+
+<!-- Confirm Modal -->
+<div id="modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl p-6 max-w-sm w-full">
+    <h3 class="font-bold text-lg mb-2" id="modalTitle">確認</h3>
+    <p class="text-slate-600 mb-4" id="modalMsg"></p>
+    <div class="flex gap-2 justify-end">
+      <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm">取消</button>
+      <button id="modalOk" class="px-4 py-2 bg-rose-600 text-white rounded-lg text-sm">確認</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============ IndexedDB Layer ============
+const DB_NAME = 'TradingTrackerDB';
+const DB_VERSION = 1;
+let db = null;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => { db = req.result; resolve(db); };
+    req.onupgradeneeded = (e) => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains('trades')) d.createObjectStore('trades', { keyPath: 'id', autoIncrement: true });
+      if (!d.objectStoreNames.contains('cashflows')) d.createObjectStore('cashflows', { keyPath: 'id', autoIncrement: true });
+      if (!d.objectStoreNames.contains('dividends')) d.createObjectStore('dividends', { keyPath: 'id', autoIncrement: true });
+      if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
+      if (!d.objectStoreNames.contains('prices')) d.createObjectStore('prices', { keyPath: 'symbol' });
+    };
+  });
+}
+
+function tx(store, mode = 'readonly') {
+  return db.transaction(store, mode).objectStore(store);
+}
+
+function getAll(store) {
+  return new Promise((res, rej) => {
+    const req = tx(store).getAll();
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+}
+
+function put(store, val) {
+  return new Promise((res, rej) => {
+    const req = tx(store, 'readwrite').put(val);
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+}
+
+function del(store, key) {
+  return new Promise((res, rej) => {
+    const req = tx(store, 'readwrite').delete(key);
+    req.onsuccess = () => res();
+    req.onerror = () => rej(req.error);
+  });
+}
+
+function clearStore(store) {
+  return new Promise((res, rej) => {
+    const req = tx(store, 'readwrite').clear();
+    req.onsuccess = () => res();
+    req.onerror = () => rej(req.error);
+  });
+}
+
+// ============ State ============
+let state = { trades: [], cashflows: [], dividends: [], prices: {}, fxRate: 7.80 };
+
+async function loadAll() {
+  state.trades = await getAll('trades');
+  state.cashflows = await getAll('cashflows');
+  state.dividends = await getAll('dividends');
+  const priceArr = await getAll('prices');
+  state.prices = {};
+  priceArr.forEach(p => state.prices[p.symbol] = p.price);
+  const settings = await getAll('settings');
+  const fx = settings.find(s => s.key === 'fxRate');
+  state.fxRate = fx ? fx.value : 7.80;
+  document.getElementById('fxRate').value = state.fxRate;
+}
+
+async function saveFx() {
+  state.fxRate = parseFloat(document.getElementById('fxRate').value) || 7.80;
+  await put('settings', { key: 'fxRate', value: state.fxRate });
+}
+
+// ============ Helpers ============
+const fmt = (n, d = 2) => {
+  if (typeof n !== 'number' || isNaN(n)) return '—';
+  return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+};
+
+function toast(msg, type = 'success') {
+  const el = document.getElementById('toast');
+  const colors = { success: 'bg-emerald-600', error: 'bg-rose-600', info: 'bg-blue-600' };
+  el.className = `fixed top-4 right-4 z-50 toast ${colors[type]} text-white px-4 py-2 rounded-lg shadow-lg text-sm`;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 2000);
+}
+
+function showModal(title, msg, onOk) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalMsg').textContent = msg;
+  document.getElementById('modal').classList.remove('hidden');
+  document.getElementById('modalOk').onclick = () => { onOk(); closeModal(); };
+}
+function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+
+function showTab(name) {
+  document.querySelectorAll('.tab-section').forEach(s => s.classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.remove('active');
+    b.classList.add('text-slate-600');
+  });
+  const btn = document.querySelector(`[data-tab="${name}"]`);
+  btn.classList.add('active');
+  btn.classList.remove('text-slate-600');
+}
+
+function updateTradeTotal() {
+  const q = parseFloat(document.getElementById('tradeQty').value);
+  const p = parseFloat(document.getElementById('tradePrice').value);
+  document.getElementById('tradeTotal').textContent = (q && p) ? fmt(q * p) : '—';
+}
+
+// ============ Calculations ============
+function calcHoldings() {
+  const map = {};
+  state.trades.forEach(t => {
+    if (!map[t.symbol]) {
+      map[t.symbol] = { symbol: t.symbol, ccy: t.ccy, buyQty: 0, buyAmt: 0, sellQty: 0, sellAmt: 0 };
+    }
+    const h = map[t.symbol];
+    const total = t.qty * t.price;
+    if (t.action === 'Buy') { h.buyQty += t.qty; h.buyAmt += total + (t.fee || 0); }
+    else { h.sellQty += t.qty; h.sellAmt += total - (t.fee || 0); }
+  });
+  return Object.values(map).map(h => {
+    const netQty = h.buyQty - h.sellQty;
+    const avgCost = h.buyQty > 0 ? h.buyAmt / h.buyQty : 0;
+    const curPrice = state.prices[h.symbol] || 0;
+    const marketValue = netQty * curPrice;
+    const costBasis = netQty * avgCost;
+    const unrealized = marketValue - costBasis;
+    const realized = h.sellAmt - h.sellQty * avgCost;
+    return { ...h, netQty, avgCost, curPrice, marketValue, costBasis, unrealized, realized };
+  });
+}
+
+function calcStats() {
+  const h = calcHoldings();
+  const usd = h.filter(x => x.ccy === 'USD');
+  const hkd = h.filter(x => x.ccy === 'HKD');
+  const totalMVUsd = usd.reduce((s, x) => s + x.marketValue, 0);
+  const totalMVHkd = hkd.reduce((s, x) => s + x.marketValue, 0);
+  const unrealUsd = usd.reduce((s, x) => s + x.unrealized, 0);
+  const unrealHkd = hkd.reduce((s, x) => s + x.unrealized, 0);
+  const realUsd = usd.reduce((s, x) => s + x.realized, 0);
+  const realHkd = hkd.reduce((s, x) => s + x.realized, 0);
+  const cashIn = state.cashflows.filter(c => c.amount < 0).reduce((s, c) => s - c.amount, 0);
+  const cashOut = state.cashflows.filter(c => c.amount > 0).reduce((s, c) => s + c.amount, 0);
+  const divNet = state.dividends.reduce((s, d) => s + (d.gross - (d.tax || 0) - (d.fee || 0)), 0);
+  return { totalMVUsd, totalMVHkd, unrealUsd, unrealHkd, realUsd, realHkd, cashIn, cashOut, divNet };
+}
+
+// ============ Render ============
+function render() {
+  document.getElementById('recordCount').textContent = `${state.trades.length + state.cashflows.length + state.dividends.length} 筆`;
+  renderDashboard();
+  renderHoldings();
+  renderHistory();
+  renderCash();
+  renderDiv();
+}
+
+function renderDashboard() {
+  const s = calcStats();
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="bg-white rounded-xl p-3 md:p-4 shadow-sm border-l-4 border-blue-500">
+      <div class="text-xs text-slate-500">USD 持股市值</div>
+      <div class="text-base md:text-xl font-bold text-slate-800 mt-1">$${fmt(s.totalMVUsd)}</div>
+    </div>
+    <div class="bg-white rounded-xl p-3 md:p-4 shadow-sm border-l-4 border-purple-500">
+      <div class="text-xs text-slate-500">HKD 持股市值</div>
+      <div class="text-base md:text-xl font-bold text-slate-800 mt-1">HK$${fmt(s.totalMVHkd)}</div>
+    </div>
+    <div class="bg-white rounded-xl p-3 md:p-4 shadow-sm border-l-4 ${s.unrealUsd >= 0 ? 'border-emerald-500' : 'border-rose-500'}">
+      <div class="text-xs text-slate-500">未實現 (USD)</div>
+      <div class="text-base md:text-xl font-bold ${s.unrealUsd >= 0 ? 'text-emerald-600' : 'text-rose-600'} mt-1">${s.unrealUsd >= 0 ? '+' : ''}$${fmt(s.unrealUsd)}</div>
+    </div>
+    <div class="bg-white rounded-xl p-3 md:p-4 shadow-sm border-l-4 ${s.realUsd >= 0 ? 'border-emerald-500' : 'border-rose-500'}">
+      <div class="text-xs text-slate-500">已實現 (USD)</div>
+      <div class="text-base md:text-xl font-bold ${s.realUsd >= 0 ? 'text-emerald-600' : 'text-rose-600'} mt-1">${s.realUsd >= 0 ? '+' : ''}$${fmt(s.realUsd)}</div>
+    </div>
+  `;
+
+  const totalMVHkdEq = s.totalMVHkd + s.totalMVUsd * state.fxRate;
+  document.getElementById('cashSummary').innerHTML = `
+    <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-600">總投入</span><span class="text-slate-800">${fmt(s.cashIn)}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-600">總取回</span><span class="text-slate-800">${fmt(s.cashOut)}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-600">淨投入</span><span class="font-bold text-slate-900">${fmt(s.cashIn - s.cashOut)}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-600">總市值折 HKD</span><span class="font-bold text-blue-600">HK$${fmt(totalMVHkdEq)}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-600">股息淨入</span><span class="text-emerald-600">+${fmt(s.divNet)}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-slate-100"><span class="text-slate-600">已實現 HKD</span><span class="${s.realHkd >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${s.realHkd >= 0 ? '+' : ''}${fmt(s.realHkd)}</span></div>
+  `;
+
+  const h = calcHoldings().filter(x => x.netQty > 0);
+  document.getElementById('dashHoldings').innerHTML = `
+    <thead class="bg-slate-50"><tr>
+      <th class="text-left p-2">標的</th><th class="text-right p-2">數量</th><th class="text-right p-2">均價</th>
+      <th class="text-right p-2">現價</th><th class="text-right p-2">市值</th><th class="text-right p-2">未實現</th>
+    </tr></thead>
+    <tbody>
+      ${h.length === 0 ? '<tr><td colspan="6" class="p-4 text-center text-slate-400">尚無持倉</td></tr>' :
+        h.map(x => `<tr class="border-b hover:bg-slate-50">
+          <td class="p-2 font-medium">${x.symbol} <span class="text-xs text-slate-400">${x.ccy}</span></td>
+          <td class="p-2 text-right">${fmt(x.netQty, 0)}</td>
+          <td class="p-2 text-right">${fmt(x.avgCost, 2)}</td>
+          <td class="p-2 text-right">${fmt(x.curPrice, 2)}</td>
+          <td class="p-2 text-right font-medium">${fmt(x.marketValue)}</td>
+          <td class="p-2 text-right font-semibold ${x.unrealized >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${x.unrealized >= 0 ? '+' : ''}${fmt(x.unrealized)}</td>
+        </tr>`).join('')}
+    </tbody>
+  `;
+}
+
+function renderHoldings() {
+  const h = calcHoldings();
+  document.getElementById('holdingsTable').innerHTML = `
+    <thead class="bg-slate-50"><tr>
+      <th class="text-left p-2">標的</th><th class="text-right p-2">淨持有</th><th class="text-right p-2">買入額</th>
+      <th class="text-right p-2">均價</th><th class="text-right p-2">當前價</th><th class="text-right p-2">市值</th>
+      <th class="text-right p-2">未實現</th><th class="text-right p-2">已實現</th>
+    </tr></thead>
+    <tbody>
+      ${h.length === 0 ? '<tr><td colspan="8" class="p-4 text-center text-slate-400">尚無資料</td></tr>' :
+        h.map(x => `<tr class="border-b hover:bg-slate-50">
+          <td class="p-2 font-medium">${x.symbol}<span class="text-xs text-slate-400 ml-1">${x.ccy}</span></td>
+          <td class="p-2 text-right">${fmt(x.netQty, 0)}</td>
+          <td class="p-2 text-right text-slate-600">${fmt(x.buyAmt)}</td>
+          <td class="p-2 text-right">${fmt(x.avgCost, 4)}</td>
+          <td class="p-2 text-right">
+            <input type="number" step="0.01" value="${x.curPrice}" onchange="updatePrice('${x.symbol}', this.value)" class="w-20 md:w-24 px-2 py-1 border rounded text-right text-sm">
+          </td>
+          <td class="p-2 text-right font-medium">${fmt(x.marketValue)}</td>
+          <td class="p-2 text-right font-semibold ${x.unrealized >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${x.unrealized >= 0 ? '+' : ''}${fmt(x.unrealized)}</td>
+          <td class="p-2 text-right ${x.realized >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${x.realized >= 0 ? '+' : ''}${fmt(x.realized)}</td>
+        </tr>`).join('')}
+    </tbody>
+  `;
+}
+
+function renderHistory() {
+  const search = document.getElementById('searchHist').value.toUpperCase();
+  const list = state.trades
+    .filter(t => !search || t.symbol.includes(search))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  document.getElementById('historyTable').innerHTML = `
+    <thead class="bg-slate-50"><tr>
+      <th class="text-left p-2">日期</th><th class="text-left p-2">標的</th><th class="text-left p-2">動作</th>
+      <th class="text-right p-2">數量</th><th class="text-right p-2">單價</th><th class="text-right p-2">總額</th>
+      <th class="text-left p-2">幣</th><th class="p-2"></th>
+    </tr></thead>
+    <tbody>
+      ${list.length === 0 ? '<tr><td colspan="8" class="p-4 text-center text-slate-400">尚無紀錄</td></tr>' :
+        list.map(t => `<tr class="border-b hover:bg-slate-50">
+          <td class="p-2">${t.date}</td>
+          <td class="p-2 font-medium">${t.symbol}</td>
+          <td class="p-2"><span class="px-2 py-0.5 rounded text-xs font-medium ${t.action === 'Buy' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${t.action === 'Buy' ? '買' : '賣'}</span></td>
+          <td class="p-2 text-right">${fmt(t.qty, 0)}</td>
+          <td class="p-2 text-right">${fmt(t.price, 2)}</td>
+          <td class="p-2 text-right font-medium">${fmt(t.qty * t.price)}</td>
+          <td class="p-2">${t.ccy}</td>
+          <td class="p-2"><button onclick="removeTrade(${t.id})" class="text-rose-500 hover:text-rose-700 text-lg">🗑️</button></td>
+        </tr>`).join('')}
+    </tbody>
+  `;
+}
+
+function renderCash() {
+  const list = [...state.cashflows].sort((a, b) => b.date.localeCompare(a.date));
+  document.getElementById('cashTable').innerHTML = `
+    <thead class="bg-slate-50"><tr>
+      <th class="text-left p-2">日期</th><th class="text-left p-2">類型</th><th class="text-right p-2">金額</th>
+      <th class="text-left p-2">幣</th><th class="p-2"></th>
+    </tr></thead>
+    <tbody>
+      ${list.length === 0 ? '<tr><td colspan="5" class="p-4 text-center text-slate-400">尚無紀錄</td></tr>' :
+        list.map(c => `<tr class="border-b hover:bg-slate-50">
+          <td class="p-2">${c.date}</td>
+          <td class="p-2">${c.type}</td>
+          <td class="p-2 text-right font-medium ${c.amount >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${fmt(c.amount)}</td>
+          <td class="p-2">${c.ccy}</td>
+          <td class="p-2"><button onclick="removeCash(${c.id})" class="text-rose-500 hover:text-rose-700 text-lg">🗑️</button></td>
+        </tr>`).join('')}
+    </tbody>
+  `;
+}
+
+function renderDiv() {
+  const list = [...state.dividends].sort((a, b) => b.date.localeCompare(a.date));
+  document.getElementById('divTable').innerHTML = `
+    <thead class="bg-slate-50"><tr>
+      <th class="text-left p-2">日期</th><th class="text-left p-2">標的</th><th class="text-right p-2">毛分紅</th>
+      <th class="text-right p-2">預扣稅</th><th class="text-right p-2">手續費</th><th class="text-right p-2">淨入帳</th>
+      <th class="text-left p-2">幣</th><th class="p-2"></th>
+    </tr></thead>
+    <tbody>
+      ${list.length === 0 ? '<tr><td colspan="8" class="p-4 text-center text-slate-400">尚無紀錄</td></tr>' :
+        list.map(d => {
+          const net = d.gross - (d.tax || 0) - (d.fee || 0);
+          return `<tr class="border-b hover:bg-slate-50">
+            <td class="p-2">${d.date}</td>
+            <td class="p-2 font-medium">${d.symbol}</td>
+            <td class="p-2 text-right text-emerald-600">${fmt(d.gross)}</td>
+            <td class="p-2 text-right text-rose-600">${fmt(-(d.tax || 0))}</td>
+            <td class="p-2 text-right text-rose-600">${fmt(-(d.fee || 0))}</td>
+            <td class="p-2 text-right font-bold text-blue-700">${fmt(net)}</td>
+            <td class="p-2">${d.ccy}</td>
+            <td class="p-2"><button onclick="removeDiv(${d.id})" class="text-rose-500 hover:text-rose-700 text-lg">🗑️</button></td>
+          </tr>`;
+        }).join('')}
+    </tbody>
+  `;
+}
+
+// ============ Actions ============
+async function addTrade() {
+  const t = {
+    date: document.getElementById('tradeDate').value,
+    symbol: document.getElementById('tradeSymbol').value.trim().toUpperCase(),
+    action: document.getElementById('tradeAction').value,
+    qty: parseFloat(document.getElementById('tradeQty').value),
+    price: parseFloat(document.getElementById('tradePrice').value),
+    fee: parseFloat(document.getElementById('tradeFee').value) || 0,
+    ccy: document.getElementById('tradeCcy').value,
+  };
+  if (!t.symbol || !t.qty || !t.price || !t.date) { toast('請填寫所有必填欄位', 'error'); return; }
+  await put('trades', t);
+  if (!state.prices[t.symbol]) await put('prices', { symbol: t.symbol, price: t.price });
+  await loadAll();
+  render();
+  document.getElementById('tradeSymbol').value = '';
+  document.getElementById('tradeQty').value = '';
+  document.getElementById('tradePrice').value = '';
+  document.getElementById('tradeTotal').textContent = '—';
+  toast('✅ 已加入交易');
+}
+
+async function addCash() {
+  const type = document.getElementById('cashType').value;
+  const amt = parseFloat(document.getElementById('cashAmount').value);
+  if (!amt) { toast('請填寫金額', 'error'); return; }
+  const c = {
+    date: document.getElementById('cashDate').value,
+    type,
+    amount: type === '存款' ? -Math.abs(amt) : Math.abs(amt),
+    ccy: document.getElementById('cashCcy').value,
+  };
+  await put('cashflows', c);
+  await loadAll();
+  render();
+  document.getElementById('cashAmount').value = '';
+  toast('✅ 已加入紀錄');
+}
+
+async function addDiv() {
+  const d = {
+    date: document.getElementById('divDate').value,
+    symbol: document.getElementById('divSymbol').value.trim().toUpperCase(),
+    gross: parseFloat(document.getElementById('divGross').value) || 0,
+    tax: parseFloat(document.getElementById('divTax').value) || 0,
+    fee: parseFloat(document.getElementById('divFee').value) || 0,
+    ccy: document.getElementById('divCcy').value,
+  };
+  if (!d.symbol || !d.gross) { toast('請填寫標的與毛分紅', 'error'); return; }
+  await put('dividends', d);
+  await loadAll();
+  render();
+  document.getElementById('divSymbol').value = '';
+  document.getElementById('divGross').value = '';
+  document.getElementById('divTax').value = '0';
+  document.getElementById('divFee').value = '0';
+  toast('✅ 已加入股息');
+}
+
+async function removeTrade(id) { await del('trades', id); await loadAll(); render(); toast('已刪除', 'info'); }
+async function removeCash(id) { await del('cashflows', id); await loadAll(); render(); toast('已刪除', 'info'); }
+async function removeDiv(id) { await del('dividends', id); await loadAll(); render(); toast('已刪除', 'info'); }
+
+async function updatePrice(symbol, price) {
+  await put('prices', { symbol, price: parseFloat(price) || 0 });
+  await loadAll();
+  render();
+}
+
+// ============ Backup / Restore ============
+function exportJSON() {
+  const data = { ...state, exportedAt: new Date().toISOString(), version: 1 };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `trading-backup-${new Date().toISOString().split('T')[0]}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('💾 備份已下載');
+}
+
+function exportCSV() {
+  let csv = '\uFEFF日期,類型,標的,動作,數量,單價,手續費,幣別,總額/金額\n';
+  state.trades.forEach(t => {
+    const total = t.qty * t.price + (t.action === 'Buy' ? t.fee : -t.fee);
+    csv += `${t.date},交易,${t.symbol},${t.action},${t.qty},${t.price},${t.fee},${t.ccy},${total.toFixed(2)}\n`;
+  });
+  state.cashflows.forEach(c => {
+    csv += `${c.date},${c.type},,,,,,${c.ccy},${c.amount.toFixed(2)}\n`;
+  });
+  state.dividends.forEach(d => {
+    const net = d.gross - (d.tax || 0) - (d.fee || 0);
+    csv += `${d.date},股息,${d.symbol},,,,,${d.ccy},${net.toFixed(2)}\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `trading-${new Date().toISOString().split('T')[0]}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('📤 CSV 已下載');
+}
+
+function importJSON(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      showModal('確認載入', `將會覆蓋現有資料，匯入 ${(data.trades||[]).length} 筆交易、${(data.cashflows||[]).length} 筆現金流、${(data.dividends||[]).length} 筆股息。確認？`, async () => {
+        await clearStore('trades');
+        await clearStore('cashflows');
+        await clearStore('dividends');
+        await clearStore('prices');
+        for (const t of (data.trades || [])) { delete t.id; await put('trades', t); }
+        for (const c of (data.cashflows || [])) { delete c.id; await put('cashflows', c); }
+        for (const d of (data.dividends || [])) { delete d.id; await put('dividends', d); }
+        for (const [sym, price] of Object.entries(data.prices || {})) await put('prices', { symbol: sym, price });
+        if (data.fxRate) await put('settings', { key: 'fxRate', value: data.fxRate });
+        await loadAll();
+        render();
+        toast('✅ 已成功載入備份');
+      });
+    } catch (err) {
+      toast('❌ 載入失敗：檔案格式錯誤', 'error');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+function confirmClear() {
+  showModal('清空所有資料', '此操作無法復原！建議先匯出備份。確認清空？', async () => {
+    await clearStore('trades');
+    await clearStore('cashflows');
+    await clearStore('dividends');
+    await clearStore('prices');
+    await loadAll();
+    render();
+    toast('🗑️ 已清空');
+  });
+}
+
+// ============ Init ============
+(async () => {
+  try {
+    await openDB();
+    await loadAll();
+    document.getElementById('tradeDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('cashDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('divDate').value = new Date().toISOString().split('T')[0];
+    render();
+  } catch (err) {
+    console.error(err);
+    document.body.innerHTML = '<div class="p-8 text-center"><h1 class="text-xl font-bold text-rose-600">⚠️ 無法開啟資料庫</h1><p class="mt-2 text-slate-600">請使用支援 IndexedDB 的瀏覽器（Chrome / Safari / Edge / Firefox）<br>並確保不在無痕模式</p></div>';
+  }
+})();
+</script>
+</body>
+</html>
